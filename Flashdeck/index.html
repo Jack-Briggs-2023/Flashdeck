@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flashdeck — Study cards with your slides</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%224%22 y=%227%22 width=%2224%22 height=%2218%22 rx=%223%22 fill=%22%2324476b%22/%3E%3C/svg%3E" />
+  <link rel="preload" href="fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/styles.css?v=20261209c" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand">Flashdeck</div>
+      <span class="save-status" id="saveStatus" data-state="idle"><i></i><span id="saveStatusText">Not saved yet</span></span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" type="button" data-pick="csvInput">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        Import CSV / ZIP
+      </button>
+      <button class="btn btn-ghost" type="button" data-pick="pdfInput">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        Import presentation
+      </button>
+      <button class="btn btn-ghost" id="libraryBtn" type="button" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
+        Library
+      </button>
+    </div>
+  </header>
+
+  <!-- Library drawer: shows loaded deck + presentations -->
+  <aside class="library" id="library" hidden>
+    <div class="library-head">
+      <h1>Library</h1>
+      <button class="btn btn-small" id="libBackBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        Back to cards
+      </button>
+    </div>
+    <div class="library-section">
+      <h2>Deck</h2>
+      <p id="libDeck" class="muted">No cards loaded.</p>
+      <form class="new-deck" id="newDeckForm" hidden novalidate>
+        <label for="newDeckName">Deck name</label>
+        <div class="new-deck-row">
+          <input id="newDeckName" type="text" placeholder="e.g. Torsion review" autocomplete="off" />
+          <button class="btn btn-small btn-primary" type="submit">Create</button>
+          <button class="link-btn" type="button" id="newDeckCancel">Cancel</button>
+        </div>
+        <p class="add-error" id="newDeckError" role="alert" hidden></p>
+      </form>
+      <ul class="file-list" id="libFiles"></ul>
+      <p class="small muted zip-help">Pictures: import a .zip with your CSV and a PDF. In the CSV’s <b>image</b> column, put the PDF page for each question (0 = no picture).</p>
+      <p class="small muted removed-row" id="removedRow" hidden><span id="removedText"></span> <button class="link-btn" id="restoreRemovedBtn" type="button">Restore all</button></p>
+      <div class="row">
+        <button class="btn btn-small" id="newDeckBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New deck</button>
+        <button class="btn btn-small" id="sampleBtn" type="button">Load sample deck</button>
+        <button class="btn btn-small" id="templateBtn" type="button">Download blank CSV template</button>
+        <button class="btn btn-small btn-danger" id="clearDeckBtn" type="button">Clear deck</button>
+      </div>
+    </div>
+    <div class="library-section">
+      <h2>Presentations</h2>
+      <ul id="libPdfs" class="pdf-list"></ul>
+      <p class="muted small">PDF files only for now. For PowerPoint or Google Slides, use File → Save as / Download → PDF.</p>
+    </div>
+    <div class="library-section">
+      <h2>Classes</h2>
+      <ul id="libClasses" class="class-list"></ul>
+      <p class="muted small">Click a class name to rename it. Removing a class takes it off its cards and presentations; nothing else is deleted.</p>
+    </div>
+    <div class="library-section library-progress">
+      <h2>Study progress</h2>
+      <div class="progress-summary" id="progressSummary"></div>
+      <div class="most-missed" id="mostMissedWrap">
+        <div class="mini-title">Most missed</div>
+        <ol id="mostMissed"></ol>
+      </div>
+      <p class="muted small">A card counts as mastered after 3 correct answers in a row. Progress is matched by question and answer text, so re-importing the same CSV keeps your history.</p>
+      <div class="row">
+        <button class="btn btn-small btn-danger" id="resetProgressBtn" type="button">Reset progress</button>
+      </div>
+    </div>
+    <div class="library-section library-ai">
+      <h2>Make cards with AI</h2>
+      <p class="muted small">Copy one of these into an AI chat and attach your files. Import the CSV it gives you with Import CSV / ZIP.</p>
+      <div class="ai-grid in-library">
+        <div class="format ai-help">
+          <div class="format-title">Cards from slides or notes</div>
+          <p class="small muted">Paste into an AI chat with your lecture slides or notes. Fill in the [brackets] first.</p>
+          <pre class="ai-prompt" data-ai-prompt="slides"></pre>
+          <button class="btn btn-small" type="button" data-copy-ai="slides">Copy instructions</button>
+        </div>
+        <div class="format ai-help">
+          <div class="format-title">Cards from an example exam</div>
+          <p class="small muted">Paste into an AI chat with an example exam (and its answer key if you have one). Every question becomes a card: multiple choice, true or false, fill in the blank, written response and more.</p>
+          <pre class="ai-prompt" data-ai-prompt="exam"></pre>
+          <button class="btn btn-small" type="button" data-copy-ai="exam">Copy instructions</button>
+        </div>
+        </div>
+    </div>
+    <div class="library-section library-pack">
+      <h2>Study pack</h2>
+      <p class="muted small">Your deck and presentations save automatically. A study pack is a single backup file with everything in it, handy for moving to another device.</p>
+      <div class="row">
+        <button class="btn btn-small" id="savePackBtn" type="button">Save study pack</button>
+        <button class="btn btn-small" type="button" data-pick="packInput">Open study pack</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="layout" id="layout">
+    <section class="study" id="study">
+      <!-- Empty state -->
+      <div class="empty" id="emptyState">
+        <h1>Study your cards, learn from your slides.</h1>
+        <p>Import a CSV of questions and answers, then add the lecture presentation (PDF). When you miss a card, the slides open to the page that covers it.</p>
+        <div class="row center">
+          <button class="btn btn-primary" type="button" data-pick="csvInput">Import CSV or ZIP</button>
+          <button class="btn" id="sampleBtn2" type="button">Try a sample deck</button>
+        </div>
+        <div class="format">
+          <div class="format-title">CSV format</div>
+          <pre>question,answer,presentation,page,topic,class,image
+What is a tie line?,An isothermal line,lec5.pdf,12,Phase diagrams,MAT E 201,3</pre>
+          <p class="small muted">Only <b>question</b> and <b>answer</b> are required. Leave <b>presentation</b> and <b>page</b> blank and Flashdeck will search your slides for the best-matching page. Add <b>topic</b> and <b>class</b> to filter and sort your cards. Each import adds to your deck.</p>
+          <p class="small muted"><b>Pictures:</b> put the CSV and a PDF of pictures in one .zip and import that. The <b>image</b> column is the PDF page to show with the question; use 0 or leave it blank for no picture.</p>
+        </div>
+        <div class="ai-intro">
+          <h2 class="ai-heading">Make cards with AI</h2>
+          <p class="small muted">Copy one of these into an AI chat and attach your files. It will reply with a CSV you can import here.</p>
+        </div>
+        <div class="ai-grid">
+          <div class="format ai-help">
+            <div class="format-title">Cards from slides or notes</div>
+            <p class="small muted">Paste into an AI chat with your lecture slides or notes. Fill in the [brackets] first.</p>
+            <pre class="ai-prompt" data-ai-prompt="slides"></pre>
+            <button class="btn btn-small" type="button" data-copy-ai="slides">Copy instructions</button>
+          </div>
+          <div class="format ai-help">
+            <div class="format-title">Cards from an example exam</div>
+            <p class="small muted">Paste into an AI chat with an example exam (and its answer key if you have one). Every question becomes a card: multiple choice, true or false, fill in the blank, written response and more.</p>
+            <pre class="ai-prompt" data-ai-prompt="exam"></pre>
+            <button class="btn btn-small" type="button" data-copy-ai="exam">Copy instructions</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Study state -->
+      <div class="session" id="session" hidden>
+        <div class="session-head">
+          <div class="modes" id="modes" role="tablist" aria-label="Which cards to study">
+            <button class="mode" type="button" role="tab" data-mode="all">All cards <span class="count" id="countAll">0</span></button>
+            <button class="mode" type="button" role="tab" data-mode="missed">Missed before <span class="count" id="countMissed">0</span></button>
+            <button class="mode" type="button" role="tab" data-mode="new">Not studied yet <span class="count" id="countNew">0</span></button>
+          </div>
+          <div class="filters" id="filters">
+            <label class="field"><span>Class</span><select id="fClass"></select></label>
+            <label class="field"><span>Topic</span><select id="fTopic"></select></label>
+            <label class="field"><span>Presentation</span><select id="fPres"></select></label>
+            <label class="field"><span>Sort</span>
+              <select id="fSort">
+                <option value="deck">Deck order</option>
+                <option value="topic">Class &amp; topic</option>
+                <option value="slides">Presentation &amp; page</option>
+                <option value="missed">Most missed first</option>
+                <option value="stale">Least recently studied</option>
+                <option value="shuffle">Shuffled</option>
+              </select>
+            </label>
+            <button class="link-btn" id="clearFiltersBtn" type="button" hidden>Clear filters</button>
+          </div>
+          <div class="progress" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="stats">
+            <span id="posLabel">1 / 1</span>
+            <span class="stat stat-right"><i></i><b id="rightCount">0</b> right</span>
+            <span class="stat stat-wrong"><i></i><b id="wrongCount">0</b> missed</span>
+            <button class="link-btn" id="shuffleBtn" type="button">Shuffle</button>
+            <button class="link-btn" id="restartBtn" type="button">Restart</button>
+          </div>
+        </div>
+
+        <div class="no-match" id="noMatch" hidden>
+          <p id="noMatchText">No cards match these filters.</p>
+          <button class="btn btn-small" id="noMatchClear" type="button">Clear filters</button>
+        </div>
+
+        <div class="card-stage" id="cardStage">
+          <button class="card" id="card" type="button" aria-label="Flashcard. Press to flip.">
+            <div class="card-inner">
+              <div class="card-face card-front">
+                <span class="face-label">Question</span>
+                <span class="card-badge" id="cardBadge"></span>
+                <div class="q-layout">
+                  <div class="q-figure" id="qFigure" hidden><img id="qImg" alt="" /><span class="q-missing">Picture couldn’t be loaded</span></div>
+                  <div class="q-body">
+                    <div class="card-tags" id="cardTags"></div>
+                    <div class="card-text" id="qText"></div>
+                  </div>
+                </div>
+                <span class="hint">Click or press Space to flip</span>
+              </div>
+              <div class="card-face card-back">
+                <span class="face-label">Answer</span>
+                <div class="card-text" id="aText"></div>
+                <span class="hint" id="sourceHint"></span>
+              </div>
+            </div>
+          </button>
+          <button class="zoom-btn" id="zoomBtn" type="button" aria-label="Enlarge picture" title="Enlarge picture" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          </button>
+        </div>
+
+        <div class="controls" id="controls">
+          <button class="btn icon-btn" id="prevBtn" type="button" aria-label="Previous card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <div class="grade" id="grade">
+            <button class="btn btn-wrong" id="wrongBtn" type="button">Missed it <kbd>1</kbd></button>
+            <button class="btn btn-right" id="rightBtn" type="button">Got it <kbd>2</kbd></button>
+          </div>
+          <button class="btn icon-btn" id="nextBtn" type="button" aria-label="Next card">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="row center" id="sourceRow">
+          <button class="link-btn" id="openSourceBtn" type="button">Open in slides</button>
+          <button class="link-btn btn-danger" id="removeCardBtn" type="button" title="Take this card out of your deck">Remove card</button>
+        </div>
+      </div>
+
+      <!-- Round complete -->
+      <div class="done" id="doneState" hidden>
+        <h1 id="doneTitle">Round complete</h1>
+        <p id="doneText"></p>
+        <p class="small muted" id="doneHistory"></p>
+        <div class="row center">
+          <button class="btn btn-primary" id="reviewMissedBtn" type="button">Review this round's misses</button>
+          <button class="btn" id="studyAllMissedBtn" type="button">Study all missed cards</button>
+          <button class="btn" id="restartAllBtn" type="button">Restart full deck</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide reader -->
+    <section class="reader" id="reader" hidden aria-label="Presentation reader">
+      <div class="reader-head">
+        <div class="reader-title">
+          <span id="readerName">Presentation</span>
+          <span class="class-chip" id="readerClass"></span>
+          <span class="badge" id="readerBadge"></span>
+        </div>
+        <button class="btn btn-small" id="readerStudy" type="button">Study this presentation</button>
+        <button class="btn icon-btn btn-small" id="closeReader" type="button" aria-label="Close slides">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="reader-body" id="readerBody">
+        <canvas id="pdfCanvas"></canvas>
+        <div class="reader-msg" id="readerMsg" hidden></div>
+      </div>
+      <div class="reader-foot">
+        <button class="btn icon-btn btn-small" id="pgPrev" type="button" aria-label="Previous page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <span class="small">Page <input id="pgInput" type="number" min="1" value="1" aria-label="Page number" /> of <span id="pgTotal">–</span></span>
+        <button class="btn icon-btn btn-small" id="pgNext" type="button" aria-label="Next page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-version">Flashdeck v12.0</footer>
+
+  <div class="file-inputs" aria-hidden="true">
+    <input id="csvInput" type="file" accept=".csv,.zip,text/csv,text/plain,application/vnd.ms-excel,application/zip,application/x-zip-compressed" tabindex="-1" />
+    <input id="pdfInput" type="file" accept=".pdf,application/pdf" multiple tabindex="-1" />
+    <input id="packInput" type="file" accept=".flashdeck,.json,application/json,application/octet-stream" tabindex="-1" />
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Picture">
+    <img id="lightboxImg" alt="" />
+    <button class="btn btn-small" id="lightboxClose" type="button">Close</button>
+  </dialog>
+
+  <script>window.__API_BASE__ = 'port/8000';</script>
+  <script type="module" src="js/app.js?v=20261209c"></script>
+<script data-pplx-inline-edit>
+(function () {
+  if (window === window.top) return;
+
+  const allowedParentOrigins = ["https://www.perplexity.ai","https://perplexity.ai","https://testing.perplexity.ai","https://staging.perplexity.ai","https://*.preview.i.perplexity.ai","http://perplexity.localhost","http://localhost:1420","http://127.0.0.1:1420","http://localhost:3000","http://127.0.0.1:3000","http://localhost:5173","http://127.0.0.1:5173"];
+  const MAX_FONT_BYTES = 500 * 1024;
+  const MAX_TOTAL_FONT_BYTES = 2 * 1024 * 1024;
+  const DEFAULT_LINE_HEIGHT = 16;
+  let scrollForwarding = false;
+  let scrollRaf = 0;
+  let trustedTopOrigin = null;
+
+  // Allow entries like "https://*.preview.i.perplexity.ai" — the wildcard
+  // matches a single DNS label (no dots), so "https://*.foo" cannot stretch
+  // across multiple labels.
+  function matchesAllowedOrigin(origin) {
+    if (!origin) return false;
+    for (const entry of allowedParentOrigins) {
+      if (!entry.includes("*")) {
+        if (entry === origin) return true;
+        continue;
+      }
+      const pattern = new RegExp(
+        "^" +
+          entry.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^.]+") +
+          "$",
+      );
+      if (pattern.test(origin)) return true;
+    }
+    return false;
+  }
+
+  // Trust decision: when the sender is same-origin-visible (event.origin is a
+  // real origin like https://www.perplexity.ai) we trust event.origin directly.
+  // When event.origin is "null" (opaque broker srcdoc), we fall back to the
+  // broker's stamped `parentOrigin` to identify the top window. The fallback
+  // is claim-only — we rely on the browser's native `targetOrigin` enforcement
+  // on the response path (see postToTrustedTop) to ensure replies can't be
+  // delivered to anyone but the actual top window of that claimed origin.
+  function getTrustedParentOrigin(event) {
+    const forwardedParentOrigin =
+      typeof event.data.parentOrigin === "string" ? event.data.parentOrigin : null;
+    const parentOrigin = event.origin === "null" ? forwardedParentOrigin : event.origin;
+    return matchesAllowedOrigin(parentOrigin) ? parentOrigin : null;
+  }
+
+  // All responses go to window.top with targetOrigin = the allowlisted origin.
+  // An attacker that iframes us inside their own null-origin broker can claim
+  // any parentOrigin they like, but the browser will drop the reply whenever
+  // the real top's origin doesn't match — so the screenshot never leaves.
+  function postToTrustedTop(message) {
+    if (!trustedTopOrigin) return;
+    try {
+      window.top.postMessage(message, trustedTopOrigin);
+    } catch (_error) {}
+  }
+
+  const PICK_CAPABILITIES = ["pick"];
+  const PICK_CHAIN_LENGTH = 4;
+  const PICK_MAX_TEXT_CHARS = 120;
+  const PICK_MAX_HTML_CHARS = 300;
+
+  function truncate(value, maxChars) {
+    return value.length > maxChars ? value.slice(0, maxChars - 1) + "…" : value;
+  }
+
+  function isPickableElement(element) {
+    return (
+      element instanceof Element &&
+      element !== document.documentElement &&
+      element !== document.body
+    );
+  }
+
+  function resolvePickTarget(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const element = document.elementFromPoint(x, y);
+    return isPickableElement(element) ? element.closest("svg") || element : null;
+  }
+
+  function pickLabel(element) {
+    if (element.id) return element.localName + "#" + element.id;
+    return [element.localName].concat(Array.from(element.classList).slice(0, 2)).join(".");
+  }
+
+  // Only attributes that help find the element in source. data-* values and URL
+  // query strings or fragments can carry tokens.
+  const PICK_ATTRIBUTES = new Set([
+    "id",
+    "class",
+    "name",
+    "type",
+    "role",
+    "alt",
+    "aria-label",
+    "href",
+    "src",
+  ]);
+
+  function pickAttributeValue(attribute) {
+    return attribute.name === "href" || attribute.name === "src"
+      ? attribute.value.split(/[?#]/)[0]
+      : attribute.value;
+  }
+
+  function describePickElement(element) {
+    const chain = [];
+    for (
+      let current = element;
+      isPickableElement(current) && chain.length < PICK_CHAIN_LENGTH;
+      current = current.parentElement
+    ) {
+      chain.unshift(current);
+    }
+    const attributes = Array.from(element.attributes)
+      .filter((attribute) => PICK_ATTRIBUTES.has(attribute.name))
+      .map((attribute) => ` ${attribute.name}="${pickAttributeValue(attribute).replace(/"/g, "&quot;")}"`)
+      .join("");
+    const text = (element.innerText || element.textContent || "").replace(/\s+/g, " ").trim();
+    return {
+      chain: chain.map(pickLabel),
+      html: truncate(`<${element.localName}${attributes}>`, PICK_MAX_HTML_CHARS),
+      text: text ? truncate(text, PICK_MAX_TEXT_CHARS) : undefined,
+    };
+  }
+
+  // Hover asks once per frame, and innerText on a large section forces layout,
+  // so only the rect is re-read while the pointer stays on the same element.
+  // Clicks ask for fresh details since the page may have changed the element.
+  let lastPick = null;
+
+  function describePickTarget(element, fresh) {
+    if (fresh || lastPick?.element !== element) {
+      lastPick = { element, details: describePickElement(element) };
+    }
+    const rect = element.getBoundingClientRect();
+    return {
+      rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+      ...lastPick.details,
+    };
+  }
+
+  function inlineAll(original, clone) {
+    if (original.nodeType !== 1 || clone.nodeType !== 1) return;
+
+    try {
+      const computedStyle = getComputedStyle(original);
+      // cssText on a computed style is the serialized declaration in modern
+      // Chromium/Safari — a single read beats enumerating ~400 longhand
+      // properties. Firefox returns "" here, so we fall back on empty.
+      const serialized = computedStyle.cssText;
+      if (serialized) {
+        clone.style.cssText = serialized;
+      } else {
+        const parts = new Array(computedStyle.length);
+        for (let index = 0; index < computedStyle.length; index += 1) {
+          const property = computedStyle[index];
+          parts[index] = `${property}:${computedStyle.getPropertyValue(property)};`;
+        }
+        clone.style.cssText = parts.join("");
+      }
+    } catch (_error) {}
+
+    const originalChildren = original.children;
+    const clonedChildren = clone.children;
+    for (
+      let index = 0;
+      index < originalChildren.length && index < clonedChildren.length;
+      index += 1
+    ) {
+      inlineAll(originalChildren[index], clonedChildren[index]);
+    }
+  }
+
+  function extractFontUrl(srcValue) {
+    const matches = [
+      ...srcValue.matchAll(
+        /url\(["']?([^"')]+)["']?\)(?:\s*format\(["']?([^"')]+)["']?\))?/gi,
+      ),
+    ];
+    if (matches.length === 0) return null;
+    const woff2 = matches.find((m) => m[2] && m[2].toLowerCase().includes("woff2"));
+    if (woff2) return woff2[1];
+    const woff = matches.find((m) => m[2] && m[2].toLowerCase().includes("woff"));
+    if (woff) return woff[1];
+    return matches[0][1];
+  }
+
+  // Cache resolved font URL -> data URI across captures. Fonts on a page
+  // essentially never change, and a batch run emits multiple captures back to
+  // back — without this we'd refetch + re-base64 every time.
+  const fontDataUriCache = new Map();
+  const SRC_DECLARATION_RE = /src\s*:\s*[^;}]+/i;
+
+  async function fetchAsDataUri(url) {
+    if (fontDataUriCache.has(url)) return fontDataUriCache.get(url);
+    let dataUri = null;
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (response.ok) {
+        const blob = await response.blob();
+        if (blob.size <= MAX_FONT_BYTES) {
+          dataUri = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () =>
+              resolve(typeof reader.result === "string" ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+        }
+      }
+    } catch (_error) {
+      dataUri = null;
+    }
+    fontDataUriCache.set(url, dataUri);
+    return dataUri;
+  }
+
+  function collectFontFaceRuleTexts() {
+    const rules = [];
+    for (const sheet of document.styleSheets) {
+      let cssRules;
+      try {
+        cssRules = sheet.cssRules;
+      } catch (_error) {
+        continue;
+      }
+      if (!cssRules) continue;
+      for (const rule of cssRules) {
+        const cssText = rule.cssText || "";
+        if (cssText.startsWith("@font-face")) rules.push(cssText);
+      }
+    }
+    return rules;
+  }
+
+  async function buildInlinedFontCss() {
+    const ruleTexts = collectFontFaceRuleTexts();
+    if (ruleTexts.length === 0) return null;
+
+    const resolved = ruleTexts.map((cssText) => {
+      if (!SRC_DECLARATION_RE.test(cssText)) return null;
+      const srcMatch = cssText.match(/src\s*:\s*([^;}]+)[;}]/i);
+      if (!srcMatch) return null;
+      const url = extractFontUrl(srcMatch[1]);
+      if (!url) return null;
+      try {
+        return { cssText, url: new URL(url, document.baseURI).href };
+      } catch (_error) {
+        return null;
+      }
+    });
+
+    const dataUris = await Promise.all(
+      resolved.map((entry) => (entry ? fetchAsDataUri(entry.url) : Promise.resolve(null))),
+    );
+
+    const inlined = [];
+    let totalBytes = 0;
+    for (let index = 0; index < resolved.length; index += 1) {
+      const entry = resolved[index];
+      const dataUri = dataUris[index];
+      if (!entry || !dataUri) continue;
+      const approxBytes = dataUri.length * 0.75;
+      if (totalBytes + approxBytes > MAX_TOTAL_FONT_BYTES) break;
+      totalBytes += approxBytes;
+      inlined.push(entry.cssText.replace(SRC_DECLARATION_RE, `src: url("${dataUri}")`));
+    }
+    return inlined.length > 0 ? inlined.join("\n") : null;
+  }
+
+  function stripExternal(clone) {
+    const images = clone.querySelectorAll("img");
+    for (let index = 0; index < images.length; index += 1) {
+      const src = images[index].getAttribute("src");
+      if (src && !src.startsWith("data:")) images[index].removeAttribute("src");
+    }
+
+    const elements = clone.querySelectorAll("*");
+    for (let index = 0; index < elements.length; index += 1) {
+      const style = elements[index].style.cssText;
+      if (style && style.includes("url(")) {
+        elements[index].style.cssText = style.replace(
+          /url\(["']?(?!data:)[^)"']*["']?\)/gi,
+          "none",
+        );
+      }
+    }
+  }
+
+  function emitScroll() {
+    scrollRaf = 0;
+    if (!scrollForwarding) return;
+    postToTrustedTop({
+      type: "INLINE_EDIT_SCROLL",
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      capabilities: PICK_CAPABILITIES,
+    });
+  }
+
+  window.addEventListener(
+    "scroll",
+    function () {
+      if (!scrollForwarding || scrollRaf) return;
+      scrollRaf = requestAnimationFrame(emitScroll);
+    },
+    { passive: true, capture: true },
+  );
+
+  async function handleCaptureRequest(event) {
+    const requestId = event.data.requestId;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+
+    function postResult(dataUrl) {
+      postToTrustedTop({
+        type: "INLINE_EDIT_SCREENSHOT_RESULT",
+        requestId,
+        dataUrl,
+        scrollX,
+        scrollY,
+      });
+    }
+
+    try {
+      // Wait for any pending web fonts to resolve so both inline metrics and
+      // the @font-face inlining below see the same loaded faces.
+      if (document.fonts && document.fonts.ready) {
+        try {
+          await document.fonts.ready;
+        } catch (_error) {}
+      }
+
+      const clone = document.documentElement.cloneNode(true);
+      inlineAll(document.documentElement, clone);
+
+      const removedNodes = clone.querySelectorAll("script,link[rel=\"stylesheet\"],style");
+      for (let index = 0; index < removedNodes.length; index += 1) {
+        removedNodes[index].remove();
+      }
+
+      stripExternal(clone);
+
+      // Re-embed web fonts as data-URI @font-face rules so the SVG rasterizer
+      // can resolve them — external font URLs aren't fetched during
+      // foreignObject rendering, which would otherwise force a fallback face
+      // and change text metrics.
+      const inlinedFontCss = await buildInlinedFontCss();
+      if (inlinedFontCss) {
+        const styleEl = document.createElement("style");
+        styleEl.textContent = inlinedFontCss;
+        const head = clone.querySelector("head");
+        if (head) head.appendChild(styleEl);
+        else clone.insertBefore(styleEl, clone.firstChild);
+      }
+
+      const html = new XMLSerializer().serializeToString(clone);
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+        '<foreignObject width="100%" height="100%">' +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden">` +
+        `<div style="position:relative;left:-${scrollX}px;top:-${scrollY}px">` +
+        html +
+        "</div></div></foreignObject></svg>";
+      const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      const image = new Image();
+      image.onload = function () {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        postResult(canvas.toDataURL("image/png"));
+      };
+      image.onerror = function () {
+        postResult(null);
+      };
+      image.src = svgUrl;
+    } catch (_error) {
+      postResult(null);
+    }
+  }
+
+  window.addEventListener("message", function (event) {
+    if (!event.data) return;
+    // Only accept messages from the direct parent frame. Blocks sibling /
+    // unrelated-window postMessage senders that could otherwise reach us.
+    if (event.source !== window.parent) return;
+
+    const trustedParentOrigin = getTrustedParentOrigin(event);
+    if (!trustedParentOrigin) return;
+    trustedTopOrigin = trustedParentOrigin;
+
+    if (event.data.type === "INLINE_EDIT_PICK") {
+      const element = resolvePickTarget(event.data.x, event.data.y);
+      postToTrustedTop({
+        type: "INLINE_EDIT_PICK_RESULT",
+        seq: event.data.seq,
+        target: element ? describePickTarget(element, event.data.fresh === true) : null,
+      });
+      return;
+    }
+
+    if (event.data.type === "INLINE_EDIT_SCROLL_START") {
+      scrollForwarding = true;
+      emitScroll();
+      return;
+    }
+
+    if (event.data.type === "INLINE_EDIT_SCROLL_STOP") {
+      scrollForwarding = false;
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+      return;
+    }
+
+    if (event.data.type === "INLINE_EDIT_SCROLL_BY") {
+      const { deltaX, deltaY, deltaMode } = event.data;
+      if (!scrollForwarding || !Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
+      if (deltaMode !== 0 && deltaMode !== 1 && deltaMode !== 2) return;
+      const lineHeight =
+        parseFloat(getComputedStyle(document.documentElement).lineHeight) || DEFAULT_LINE_HEIGHT;
+      const scaleX = deltaMode === 1 ? lineHeight : deltaMode === 2 ? window.innerWidth : 1;
+      const scaleY = deltaMode === 1 ? lineHeight : deltaMode === 2 ? window.innerHeight : 1;
+      // The selection overlay receives the wheel event instead of this iframe.
+      // Instant scrolling preserves trackpad deltas even on smooth-scroll sites.
+      window.scrollBy({ left: deltaX * scaleX, top: deltaY * scaleY, behavior: "instant" });
+      emitScroll();
+      return;
+    }
+
+    if (event.data.type !== "INLINE_EDIT_CAPTURE_REQUEST") return;
+
+    handleCaptureRequest(event);
+  });
+})();
+
+
+</script></body>
+</html>
